@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Digital Bloom - Unique Flower Generation</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Georgia', serif;
+            background: linear-gradient(135deg, #0a0e27 0%, #1a1f3a 50%, #2d1b69 100%);
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            position: relative;
+        }
+
+        .container {
+            width: 100%;
+            height: 100%;
+            position: relative;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        #flowerCanvas {
+            position: absolute;
+            z-index: 10;
+            filter: drop-shadow(0 0 20px rgba(255, 255, 255, 0.1));
+        }
+
+        .soil {
+            position: absolute;
+            bottom: 0;
+            width: 100%;
+            height: 100px;
+            background: linear-gradient(to top, #2a1810 0%, #3d2418 50%, #4a2f1a 100%);
+            z-index: 5;
+            opacity: 0;
+            animation: soilAppear 1s ease-out 0.5s forwards;
+        }
+
+        @keyframes soilAppear {
+            to {
+                opacity: 1;
+            }
+        }
+
+        .soil::before {
+            content: '';
+            position: absolute;
+            top: -10px;
+            left: 0;
+            width: 100%;
+            height: 20px;
+            background: radial-gradient(ellipse at center, transparent 0%, #2a1810 70%);
+            border-radius: 50%;
+        }
+
+        .particle {
+            position: absolute;
+            width: 4px;
+            height: 4px;
+            background: rgba(255, 255, 255, 0.7);
+            border-radius: 50%;
+            pointer-events: none;
+            z-index: 20;
+        }
+
+        .message {
+            position: absolute;
+            bottom: 150px;
+            left: 50%;
+            transform: translateX(-50%);
+            text-align: center;
+            color: white;
+            opacity: 0;
+            animation: fadeIn 2s ease-out 5s forwards;
+            z-index: 30;
+            max-width: 80%;
+        }
+
+        .message h2 {
+            font-size: 2rem;
+            margin-bottom: 1rem;
+            text-shadow: 0 0 10px rgba(255, 255, 255, 0.3);
+            letter-spacing: 2px;
+        }
+
+        .message p {
+            font-size: 1.2rem;
+            font-style: italic;
+            opacity: 0.9;
+            line-height: 1.6;
+        }
+
+        @keyframes fadeIn {
+            to {
+                opacity: 1;
+            }
+        }
+
+        .controls {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            z-index: 100;
+            display: flex;
+            gap: 10px;
+        }
+
+        button {
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            color: white;
+            padding: 10px 20px;
+            border-radius: 30px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            backdrop-filter: blur(10px);
+            font-size: 14px;
+        }
+
+        button:hover {
+            background: rgba(255, 255, 255, 0.2);
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.3);
+        }
+
+        .ambient-light {
+            position: absolute;
+            width: 600px;
+            height: 600px;
+            background: radial-gradient(circle, rgba(255, 255, 255, 0.05) 0%, transparent 70%);
+            border-radius: 50%;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 1;
+            animation: pulse 8s infinite alternate;
+        }
+
+        @keyframes pulse {
+            0% {
+                opacity: 0.3;
+                transform: translate(-50%, -50%) scale(1);
+            }
+            100% {
+                opacity: 0.6;
+                transform: translate(-50%, -50%) scale(1.1);
+            }
+        }
+
+        .loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: white;
+            font-size: 1.2rem;
+            z-index: 1000;
+            opacity: 1;
+            transition: opacity 1s ease;
+        }
+
+        .hidden {
+            opacity: 0;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="loading" id="loading">Growing your unique bloom...</div>
+    
+    <div class="container">
+        <div class="ambient-light"></div>
+        <canvas id="flowerCanvas"></canvas>
+        <div class="soil"></div>
+        <div class="message" id="message">
+            <h2 id="messageTitle"></h2>
+            <p id="messageText"></p>
+        </div>
+    </div>
+
+    <div class="controls">
+        <button onclick="regenerateFlower()">New Bloom</button>
+        <button onclick="toggleSound()">Sound: <span id="soundStatus">ON</span></button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('flowerCanvas');
+        const ctx = canvas.getContext('2d');
+        let animationId;
+        let soundEnabled = true;
+        let growthStage = 0;
+        let flowerData = null;
+
+        // Emotional themes with colors and messages
+        const emotionalThemes = [
+            {
+                name: 'Love',
+                colors: ['#ff6b9d', '#c44569', '#f8b500', '#ff4757'],
+                message: {
+                    title: 'A Bloom of Love',
+                    text: 'Like this flower, love grows in unexpected places, bringing beauty to the world.'
+                }
+            },
+            {
+                name: 'Gratitude',
+                colors: ['#00d2d3', '#54a0ff', '#48dbfb', '#0abde3'],
+                message: {
+                    title: 'Blossoms of Thanks',
+                    text: 'Gratitude, like this bloom, transforms the ordinary into the extraordinary.'
+                }
+            },
+            {
+                name: 'Celebration',
+                colors: ['#f9ca24', '#f0932b', '#eb4d4b', '#6ab04c'],
+                message: {
+                    title: 'Festive Flourish',
+                    text: 'Joy blooms in the heart, painting life with vibrant colors.'
+                }
+            },
+            {
+                name: 'Peace',
+                colors: ['#6c5ce7', '#a29bfe', '#fd79a8', '#fdcb6e'],
+                message: {
+                    title: 'Serenity Bloom',
+                    text: 'Peace unfolds gently, like petals opening to the morning light.'
+                }
+            },
+            {
+                name: 'Hope',
+                colors: ['#00b894', '#55efc4', '#81ecec', '#74b9ff'],
+                message: {
+                    title: 'Hope Blossoms',
+                    text: 'Even in darkness, hope finds a way to bloom, bringing light to shadows.'
+                }
+            }
+        ];
+
+        // Flower types
+        const flowerTypes = ['single', 'double', 'cluster', 'bouquet', 'surreal'];
+        
+        // Initialize canvas
+        function initCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+
+        // Generate unique flower data
+        function generateFlowerData() {
+            const type = flowerTypes[Math.floor(Math.random() * flowerTypes.length)];
+            const theme = emotionalThemes[Math.floor(Math.random() * emotionalThemes.length)];
+            
+            return {
+                type: type,
+                theme: theme,
+                petalCount: Math.floor(Math.random() * 6) + 5,
+                petalLength: Math.random() * 60 + 40,
+                petalWidth: Math.random() * 30 + 20,
+                stemHeight: Math.random() * 150 + 200,
+                stemCurve: Math.random() * 30 - 15,
+                leafCount: Math.floor(Math.random() * 4) + 2,
+                centerSize: Math.random() * 20 + 15,
+                rotationSpeed: Math.random() * 0.002 + 0.001,
+                swayAmount: Math.random() * 5 + 2,
+                growthSpeed: Math.random() * 0.02 + 0.01,
+                dewDrops: Math.floor(Math.random() * 5) + 3
+            };
+        }
+
+        // Draw petal with gradient and texture
+        function drawPetal(x, y, length, width, angle, color, opacity = 1) {
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.rotate(angle);
+            ctx.globalAlpha = opacity;
+            
+            // Create gradient
+            const gradient = ctx.createLinearGradient(0, 0, 0, -length);
+            gradient.addColorStop(0, color);
+            gradient.addColorStop(0.5, adjustBrightness(color, 20));
+            gradient.addColorStop(1, adjustBrightness(color, -30));
+            
+            // Draw petal shape
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.quadraticCurveTo(width/2, -length/2, 0, -length);
+            ctx.quadraticCurveTo(-width/2, -length/2, 0, 0);
+            ctx.fillStyle = gradient;
+            ctx.fill();
+            
+            // Add vein lines
+            ctx.strokeStyle = adjustBrightness(color, -40);
+            ctx.lineWidth = 0.5;
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(0, -length);
+            ctx.stroke();
+            
+            ctx.restore();
+        }
+
+        // Draw stem with curve
+        function drawStem(x, y, height, curve, opacity = 1) {
+            ctx.save();
+            ctx.globalAlpha = opacity;
+            
+            const gradient = ctx.createLinearGradient(x, y, x + curve, y - height);
+            gradient.addColorStop(0, '#2d5016');
+            gradient.addColorStop(0.5, '#3a6218');
+            gradient.addColorStop(1, '#4a7c1e');
+            
+            ctx.strokeStyle = gradient;
+            ctx.lineWidth = 8;
+            ctx.lineCap = 'round';
+            
+            ctx.beginPath();
+            ctx.moveTo(x, y);
+            ctx.quadraticCurveTo(x + curve/2, y - height/2, x + curve, y - height);
+            ctx.stroke();
+            
+            ctx.restore();
+        }
+
+        // Draw leaf
+        function drawLeaf(x, y, size, angle, opacity = 1) {
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.rotate(angle);
+            ctx.globalAlpha = opacity;
+            
+            const gradient = ctx.createLinearGradient(0, 0, size, 0);
+            gradient.addColorStop(0, '#4a7c1e');
+            gradient.addColorStop(0.5, '#5a8c2e');
+            gradient.addColorStop(1, '#6a9c3e');
+            
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.quadraticCurveTo(size/2, -size/3, size, 0);
+            ctx.quadraticCurveTo(size/2, size/3, 0, 0);
+            ctx.fillStyle = gradient;
+            ctx.fill();
+            
+            // Add vein
+            ctx.strokeStyle = '#3a6218';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(size, 0);
+            ctx.stroke();
+            
+            ctx.restore();
+        }
+
+        // Draw flower center
+        function drawCenter(x, y, size, color, opacity = 1) {
+            ctx.save();
+            ctx.globalAlpha = opacity;
+            
+            const gradient = ctx.createRadialGradient(x, y, 0, x, y, size);
+            gradient.addColorStop(0, color);
+            gradient.addColorStop(0.7, adjustBrightness(color, -20));
+            gradient.addColorStop(1, adjustBrightness(color, -40));
+            
+            ctx.beginPath();
+            ctx.arc(x, y, size, 0, Math.PI * 2);
+            ctx.fillStyle = gradient;
+            ctx.fill();
+            
+            // Add texture dots
+            ctx.fillStyle = adjustBrightness(color, -60);
+            for (let i = 0; i < 20; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const distance = Math.random() * size * 0.8;
+                const dotX = x + Math.cos(angle) * distance;
+                const dotY = y + Math.sin(angle) * distance;
+                ctx.beginPath();
+                ctx.arc(dotX, dotY, Math.random() * 2 + 0.5, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            
+            ctx.restore();
+        }
+
+        // Draw dew drop
+        function drawDewDrop(x, y, size) {
+            ctx.save();
+            
+            const gradient = ctx.createRadialGradient(x - size/3, y - size/3, 0, x, y, size);
+            gradient.addColorStop(0, 'rgba(255, 255, 255, 0.8)');
+            gradient.addColorStop(0.5, 'rgba(200, 230, 255, 0.6)');
+            gradient.addColorStop(1, 'rgba(150, 200, 255, 0.3)');
+            
+            ctx.beginPath();
+            ctx.arc(x, y, size, 0, Math.PI * 2);
+            ctx.fillStyle = gradient;
+            ctx.fill();
+            
+            // Add highlight
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+            ctx.beginPath();
+            ctx.arc(x - size/3, y - size/3, size/3, 0, Math.PI * 2);
+            ctx.fill();
+            
+            ctx.restore();
+        }
+
+        // Adjust color brightness
+        function adjustBrightness(color, amount) {
+            const num = parseInt(color.replace('#', ''), 16);
+            const r = Math.min(255, Math.max(0, (num >> 16) + amount));
+            const g = Math.min(255, Math.max(0, ((num >> 8) & 0x00FF) + amount));
+            const b = Math.min(255, Math.max(0, (num & 0x0000FF) + amount));
+            return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`;
+        }
+
+        // Create particle effect
+        function createParticle(x, y) {
+            const particle = document.createElement('div');
+            particle.className = 'particle';
+            particle.style.left = x + 'px';
+            particle.style.top = y + 'px';
+            
+            const angle = Math.random() * Math.PI * 2;
+            const velocity = Math.random() * 50 + 20;
+            const lifetime = Math.random() * 2000 + 1000;
+            
+            document.body.appendChild(particle);
+            
+            let opacity = 1;
+            let posX = x;
+            let posY = y;
+            
+            const animateParticle = () => {
+                posX += Math.cos(angle) * velocity * 0.02;
+                posY += Math.sin(angle) * velocity * 0.02 - 0.5;
+                opacity -= 0.01;
+                
+                particle.style.left = posX + 'px';
+                particle.style.top = posY + 'px';
+                particle.style.opacity = opacity;
+                
+                if (opacity > 0) {
+                    requestAnimationFrame(animateParticle);
+                } else {
+                    particle.remove();
+                }
+            };
+            
+            requestAnimationFrame(animateParticle);
+        }
+
+        // Main animation function
+        function animate() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            if (!flowerData) return;
+            
+            const centerX = canvas.width / 2;
+            const baseY = canvas.height - 100;
+            const flowerX = centerX + flowerData.stemCurve;
+            const flowerY = baseY - flowerData.stemHeight;
+            
+            // Calculate growth progress
+            growthStage = Math.min(growthStage + flowerData.growthSpeed, 1);
+            
+            // Add sway effect
+            const sway = Math.sin(Date.now() * flowerData.rotationSpeed) * flowerData.swayAmount;
+            
+            // Draw stem
+            if (growthStage > 0.1) {
+                const stemProgress = Math.min((growthStage - 0.1) * 1.2, 1);
+                drawStem(centerX, baseY, flowerData.stemHeight * stemProgress, 
+                        flowerData.stemCurve + sway, stemProgress);
+            }
+            
+            // Draw leaves
+            if (growthStage > 0.3) {
+                const leafProgress = Math.min((growthStage - 0.3) * 1.5, 1);
+                for (let i = 0; i < flowerData.leafCount; i++) {
+                    const leafY = baseY - (flowerData.stemHeight / (flowerData.leafCount + 1)) * (i + 1);
+                    const leafX = centerX + flowerData.stemCurve * (i + 1) / (flowerData.leafCount + 1);
+                    const leafAngle = i % 2 === 0 ? -Math.PI/4 : Math.PI/4;
+                    drawLeaf(leafX, leafY, 40 * leafProgress, leafAngle, leafProgress);
+                }
+            }
+            
+            // Draw petals
+            if (growthStage > 0.5) {
+                const petalProgress = Math.min((growthStage - 0.5) * 2, 1);
+                const petalColor = flowerData.theme.colors[0];
+                
+                for (let i = 0; i < flowerData.petalCount; i++) {
+                    const angle = (Math.PI * 2 / flowerData.petalCount) * i + 
+                                 Math.sin(Date.now() * 0.001) * 0.05;
+                    const petalOpacity = petalProgress * (0.7 + Math.sin(Date.now() * 0.002 + i) * 0.1);
+                    
+                    drawPetal(flowerX + sway, flowerY, 
+                             flowerData.petalLength * petalProgress,
+                             flowerData.petalWidth * petalProgress,
+                             angle, petalColor, petalOpacity);
+                }
+            }
+            
+            // Draw center
+            if (growthStage > 0.7) {
+                const centerProgress = Math.min((growthStage - 0.7) * 3, 1);
+                drawCenter(flowerX + sway, flowerY, 
+                          flowerData.centerSize * centerProgress,
+                          flowerData.theme.colors[1], centerProgress);
+            }
+            
+            // Draw dew drops
+            if (growthStage > 0.9) {
+                const dewProgress = Math.min((growthStage - 0.9) * 10, 1);
+                for (let i = 0; i < flowerData.dewDrops; i++) {
+                    const angle = (Math.PI * 2 / flowerData.dewDrops) * i;
+                    const distance = flowerData.petalLength * 0.6;
+                    const dewX = flowerX + Math.cos(angle) * distance + sway;
+                    const dewY = flowerY + Math.sin(angle) * distance;
+                    drawDewDrop(dewX, dewY, 3 * dewProgress);
+                }
+            }
+            
+            // Create particle effects during bloom
+            if (growthStage > 0.5 && growthStage < 0.9 && Math.random() < 0.05) {
+                createParticle(
+                    flowerX + (Math.random() - 0.5) * 100,
+                    flowerY + (Math.random() - 0.5) * 100
+                );
+            }
+            
+            if (growthStage < 1) {
+                animationId = requestAnimationFrame(animate);
+            }
+        }
+
+        // Initialize and start animation
+        function startAnimation() {
+            flowerData = generateFlowerData();
+            growthStage = 0;
+            
+            // Set message
+            document.getElementById('messageTitle').textContent = flowerData.theme.message.title;
+            document.getElementById('messageText').textContent = flowerData.theme.message.text;
+            
+            // Hide loading and start animation
+            setTimeout(() => {
+                document.getElementById('loading').classList.add('hidden');
+                animate();
+                
+                // Play sound effect if enabled
+                if (soundEnabled) {
+                    playGrowthSound();
+                }
+            }, 1500);
+        }
+
+        // Regenerate flower
+        function regenerateFlower() {
+            cancelAnimationFrame(animationId);
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            document.getElementById('loading').classList.remove('hidden');
+            document.getElementById('message').style.opacity = '0';
+            
+            // Reset soil animation
+            const soil = document.querySelector('.soil');
+            soil.style.animation = 'none';
+            setTimeout(() => {
+                soil.style.animation = 'soilAppear 1s ease-out 0.5s forwards';
+            }, 10);
+            
+            startAnimation();
+        }
+
+        // Toggle sound
+        function toggleSound() {
+            soundEnabled = !soundEnabled;
+            document.getElementById('soundStatus').textContent = soundEnabled ? 'ON' : 'OFF';
+        }
+
+        // Play growth sound (simulated)
+        function playGrowthSound() {
+            // Create a simple growth sound using Web Audio API
+            const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            const oscillator = audioContext.createOscillator();
+            const gainNode = audioContext.createGain();
+            
+            oscillator.connect(gainNode);
+            gainNode.connect(audioContext.destination);
+            
+            oscillator.frequency.setValueAtTime(200, audioContext.currentTime);
+            oscillator.frequency.exponentialRampToValueAtTime(800, audioContext.currentTime + 3);
+            
+            gainNode.gain.setValueAtTime(0.1, audioContext.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 3);
+            
+            oscillator.start(audioContext.currentTime);
+            oscillator.stop(audioContext.currentTime + 3);
+        }
+
+        // Initialize
+        window.addEventListener('resize', initCanvas);
+        initCanvas();
+        startAnimation();
+    </script>
+</body>
+</html>
